@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   Bot,
+  Brain,
   Code2,
   CornerDownLeft,
   PanelRightClose,
@@ -58,7 +59,7 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
   const [config, setConfig] = useState<ChatConfig>({
     systemPrompt: SYSTEM_PRESETS[0].prompt,
     temperature: 0.7,
-    maxTokens: 1024,
+    maxTokens: 4096,
   });
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -99,6 +100,7 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
       charCount: 0,
       chunkCount: 0,
       usage: undefined,
+      finishReason: undefined,
       aborted: false,
     }));
   };
@@ -121,6 +123,7 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
       id: assistantId,
       role: "assistant",
       content: "",
+      reasoning: "",
       createdAt: Date.now(),
     };
 
@@ -142,6 +145,7 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
       charCount: 0,
       chunkCount: 0,
       usage: undefined,
+      finishReason: undefined,
       aborted: false,
     });
 
@@ -185,6 +189,28 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
 
         if (event.type === "meta") {
           setMetrics((prev) => ({ ...prev, mode: event.mode, model: event.model }));
+        } else if (event.type === "reasoning") {
+          if (firstTokenAt === null) {
+            firstTokenAt = performance.now();
+          }
+          charCount += event.content.length;
+          chunkCount += 1;
+          const ttftMs = Math.round(firstTokenAt - startedAt);
+
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === assistantId
+                ? { ...msg, reasoning: (msg.reasoning ?? "") + event.content }
+                : msg
+            )
+          );
+          setMetrics((prev) => ({
+            ...prev,
+            ttftMs,
+            totalMs: Math.round(performance.now() - startedAt),
+            charCount,
+            chunkCount,
+          }));
         } else if (event.type === "delta") {
           if (firstTokenAt === null) {
             firstTokenAt = performance.now();
@@ -209,6 +235,8 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
           }));
         } else if (event.type === "usage") {
           setMetrics((prev) => ({ ...prev, usage: event.usage }));
+        } else if (event.type === "done") {
+          setMetrics((prev) => ({ ...prev, finishReason: event.finishReason }));
         } else if (event.type === "error") {
           setErrorMessage(event.message);
         }
@@ -227,9 +255,11 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
         }));
       } else {
         setErrorMessage(error instanceof Error ? error.message : "发生未知错误");
-        // 若助手消息尚无内容，移除空占位气泡
+        // 若助手消息尚无内容与思考过程，移除空占位气泡
         setMessages((prev) =>
-          prev.filter((msg) => !(msg.id === assistantId && msg.content === ""))
+          prev.filter(
+            (msg) => !(msg.id === assistantId && !msg.content && !msg.reasoning)
+          )
         );
       }
     } finally {
@@ -394,9 +424,10 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
             >
               <option value={256}>256（简短回复）</option>
               <option value={512}>512（中等回复）</option>
-              <option value={1024}>1024（默认推荐）</option>
+              <option value={1024}>1024（常规回复）</option>
               <option value={2048}>2048（长文分析）</option>
-              <option value={4096}>4096（深度输出）</option>
+              <option value={4096}>4096（推荐 · 兼容思考模型）</option>
+              <option value={8192}>8192（深度推理长输出）</option>
             </select>
           </div>
 
@@ -472,7 +503,29 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
                             : "bg-zinc-900/80 text-zinc-200 ring-1 ring-zinc-800"
                         }`}
                       >
-                        {msg.content || (
+                        {msg.role === "assistant" && msg.reasoning && (
+                          <details
+                            open={isLastAssistant && isStreaming && !msg.content}
+                            className="mb-3 rounded-xl border border-violet-500/25 bg-violet-950/20 px-3 py-2 text-xs text-violet-200/90"
+                          >
+                            <summary className="flex cursor-pointer select-none items-center gap-1.5 font-medium text-violet-300">
+                              <Brain className="h-3.5 w-3.5" />
+                              思考过程（{msg.reasoning.length} 字）
+                            </summary>
+                            <div className="mt-2 border-t border-violet-500/15 pt-2 whitespace-pre-wrap text-violet-200/80">
+                              {msg.reasoning}
+                            </div>
+                          </details>
+                        )}
+                        {msg.content ? (
+                          msg.content
+                        ) : msg.reasoning ? (
+                          isLastAssistant && isStreaming ? (
+                            <span className="text-xs text-zinc-400">
+                              思考中，即将输出最终回答...
+                            </span>
+                          ) : null
+                        ) : (
                           <span className="text-zinc-500">正在等待首字返回（Prefill）...</span>
                         )}
                         {isLastAssistant && isStreaming && (
@@ -483,6 +536,13 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
                             [已由用户主动中断生成]
                           </div>
                         )}
+                        {isLastAssistant &&
+                          !isStreaming &&
+                          metrics.finishReason === "length" && (
+                            <div className="mt-2 text-xs text-amber-400">
+                              [输出达到 Max Tokens（{config.maxTokens}）上限被截断，可在左侧调大 Max Tokens]
+                            </div>
+                          )}
                       </div>
                       {msg.role === "user" && (
                         <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-800 text-zinc-300">
@@ -578,6 +638,8 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
                         className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
                           entry.event.type === "delta"
                             ? "bg-emerald-500/15 text-emerald-300"
+                            : entry.event.type === "reasoning"
+                            ? "bg-violet-500/15 text-violet-300"
                             : entry.event.type === "error"
                             ? "bg-red-500/15 text-red-300"
                             : "bg-sky-500/15 text-sky-300"

@@ -4,6 +4,7 @@ export interface ChatMessage {
   id: string;
   role: ChatRole;
   content: string;
+  reasoning?: string;
   createdAt: number;
 }
 
@@ -27,6 +28,7 @@ export interface StreamMetrics {
   charCount: number;
   chunkCount: number;
   usage?: TokenUsage;
+  finishReason?: string;
   aborted?: boolean;
 }
 
@@ -35,6 +37,10 @@ export type ServerStreamEvent =
       type: "meta";
       mode: "live" | "mock";
       model: string;
+    }
+  | {
+      type: "reasoning";
+      content: string;
     }
   | {
       type: "delta";

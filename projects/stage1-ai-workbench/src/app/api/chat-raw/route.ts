@@ -14,7 +14,7 @@ const RequestSchema = z.object({
     )
     .min(1),
   temperature: z.number().min(0).max(2).default(0.7),
-  maxTokens: z.number().int().min(64).max(8192).default(1024),
+  maxTokens: z.number().int().min(64).max(32768).default(2048),
 });
 
 function formatSse(event: ServerStreamEvent): string {
@@ -221,7 +221,11 @@ export async function POST(request: Request) {
           try {
             const parsed = JSON.parse(data) as {
               choices?: Array<{
-                delta?: { content?: string | null };
+                delta?: {
+                  content?: string | null;
+                  reasoning_content?: string | null;
+                  reasoning?: string | null;
+                };
                 finish_reason?: string | null;
               }>;
               usage?: {
@@ -232,6 +236,11 @@ export async function POST(request: Request) {
             };
 
             const choice = parsed.choices?.[0];
+            const reasoningChunk =
+              choice?.delta?.reasoning_content ?? choice?.delta?.reasoning;
+            if (reasoningChunk) {
+              send({ type: "reasoning", content: reasoningChunk });
+            }
             if (choice?.delta?.content) {
               send({ type: "delta", content: choice.delta.content });
             }
