@@ -15,6 +15,7 @@ import {
   User,
 } from "lucide-react";
 import { consumeSseStream } from "@/lib/sse";
+import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import type {
   ChatConfig,
   ChatMessage,
@@ -497,9 +498,9 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
                         </div>
                       )}
                       <div
-                        className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                        className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed break-words ${
                           msg.role === "user"
-                            ? "bg-emerald-600/20 text-zinc-100 ring-1 ring-emerald-500/30"
+                            ? "whitespace-pre-wrap bg-emerald-600/20 text-zinc-100 ring-1 ring-emerald-500/30"
                             : "bg-zinc-900/80 text-zinc-200 ring-1 ring-zinc-800"
                         }`}
                       >
@@ -512,13 +513,15 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
                               <Brain className="h-3.5 w-3.5" />
                               思考过程（{msg.reasoning.length} 字）
                             </summary>
-                            <div className="mt-2 border-t border-violet-500/15 pt-2 whitespace-pre-wrap text-violet-200/80">
-                              {msg.reasoning}
+                            <div className="mt-2 border-t border-violet-500/15 pt-2 text-violet-200/80">
+                              <MarkdownRenderer content={msg.reasoning} compact />
                             </div>
                           </details>
                         )}
-                        {msg.content ? (
+                        {msg.role === "user" ? (
                           msg.content
+                        ) : msg.content ? (
+                          <MarkdownRenderer content={msg.content} />
                         ) : msg.reasoning ? (
                           isLastAssistant && isStreaming ? (
                             <span className="text-xs text-zinc-400">
@@ -529,7 +532,10 @@ export function AiWorkbench({ initialMode, initialModel }: AiWorkbenchProps) {
                           <span className="text-zinc-500">正在等待首字返回（Prefill）...</span>
                         )}
                         {isLastAssistant && isStreaming && (
-                          <span className="ml-1 inline-block h-4 w-1.5 animate-pulse bg-emerald-400 align-middle" />
+                          <div className="mt-2 flex items-center gap-1.5 text-[11px] text-emerald-400/90">
+                            <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+                            正在流式生成...
+                          </div>
                         )}
                         {isLastAssistant && !isStreaming && metrics.aborted && (
                           <div className="mt-2 text-xs text-amber-400">
